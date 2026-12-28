@@ -23,6 +23,10 @@ Camera scanning, Open Food Facts lookups, offline mode and a real CSV download n
 
 It must be HTTPS (or `localhost`) for the camera and the service worker to work.
 
+## Backup and restore
+
+History → **Save backup** writes `plate-backup-YYYY-MM-DD.json` (log, favorites, recent foods, targets). On iPhone it opens the share sheet: pick **Save to Files**. **Restore from file** reads that backup, or a CSV exported from Plate (log only). You can add the file's foods to what's there, or replace everything. Plate keeps the data it had before the last restore in `localStorage["plate.v1.before-restore"]`.
+
 ## Rebuilding the CSS
 
 Only needed if you add Tailwind classes:

@@ -127,6 +127,125 @@
     return rows.join('\r\n') + '\r\n';
   }
 
+  /* ---------- backup & restore ---------- */
+  const NUTRI = ['calories', 'protein', 'carbs', 'fat'];
+  function makeBackup(state, now) {
+    return JSON.stringify({ app: 'plate', kind: 'backup', format: 1, savedAt: new Date(now || Date.now()).toISOString(),
+      goals: state.goals, log: state.log, favorites: state.favorites, recents: state.recents }, null, 1);
+  }
+  // Minimal RFC 4180 reader: quotes, doubled quotes, commas and newlines inside quotes.
+  function parseCSV(text) {
+    const rows = []; let row = [], cell = '', q = false;
+    for (let i = 0; i < text.length; i++) {
+      const ch = text[i];
+      if (q) {
+        if (ch === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else q = false; }
+        else cell += ch;
+      } else if (ch === '"') q = true;
+      else if (ch === ',') { row.push(cell); cell = ''; }
+      else if (ch === '\n' || ch === '\r') {
+        if (ch === '\r' && text[i + 1] === '\n') i++;
+        row.push(cell); rows.push(row); row = []; cell = '';
+      } else cell += ch;
+    }
+    if (cell !== '' || row.length) { row.push(cell); rows.push(row); }
+    return rows.filter(r => r.some(c => c.trim() !== ''));
+  }
+  function cleanEntry(e, day) {
+    if (!e || typeof e !== 'object') return null;
+    const name = String(e.name ?? '').trim().slice(0, 120);
+    const servings = num(e.servings);
+    if (!name || !servings || servings <= 0) return null;
+    const out = { id: String(e.id || ''), meal: MEALS.some(m => m.id === e.meal) ? e.meal : 'snacks', name,
+      brand: String(e.brand ?? '').trim().slice(0, 80), servingLabel: String(e.servingLabel ?? '').trim().slice(0, 40),
+      barcode: String(e.barcode ?? '').replace(/\D/g, '').slice(0, 14), servings: round(servings, 2),
+      createdAt: num(e.createdAt) || +parseKey(day) };
+    NUTRI.forEach(k => { const n = num(e[k]); out[k] = n !== null && n >= 0 ? round(n, 1) : 0; });
+    return out;
+  }
+  function cleanTemplate(f) {
+    const e = cleanEntry({ ...f, servings: 1, meal: 'snacks' }, '2000-01-01');
+    if (!e) return null;
+    const t = toTemplate(e); if (f.used) t.used = num(f.used) || 0; return t;
+  }
+  const unquote = (s) => String(s ?? '').replace(/^'(?=[=+\-@\t\r])/, '');
+  // Reads a Plate backup (.json) or a Plate CSV export. Returns {ok, kind, data:{goals?, log, favorites, recents}} or {ok:false, message}.
+  function parseRestore(text) {
+    text = String(text || '').replace(/^\ufeff/, '');
+    const trimmed = text.trim();
+    if (!trimmed) return { ok: false, message: 'That file is empty.' };
+    if (trimmed[0] === '{') {
+      let j; try { j = JSON.parse(trimmed); } catch (e) { return { ok: false, message: 'That file isn’t a readable backup.' }; }
+      if (!j || j.app !== 'plate' || typeof j.log !== 'object') return { ok: false, message: 'That file isn’t a Plate backup.' };
+      const log = {};
+      Object.keys(j.log || {}).forEach(day => {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !Array.isArray(j.log[day])) return;
+        const list = j.log[day].map(e => cleanEntry(e, day)).filter(Boolean);
+        if (list.length) log[day] = list;
+      });
+      const goals = {};
+      if (j.goals && typeof j.goals === 'object') {
+        NUTRI.forEach(k => { const n = num(j.goals[k]); if (n !== null && n >= 0) goals[k] = n; });
+        if (typeof j.goals.linkMacros === 'boolean') goals.linkMacros = j.goals.linkMacros;
+      }
+      const list = (a) => (Array.isArray(a) ? a : []).map(cleanTemplate).filter(Boolean);
+      return { ok: true, kind: 'backup', savedAt: typeof j.savedAt === 'string' ? j.savedAt : '',
+        data: { goals, log, favorites: list(j.favorites), recents: list(j.recents) } };
+    }
+    const rows = parseCSV(text);
+    const head = (rows[0] || []).map(h => h.trim().toLowerCase());
+    const col = (name) => head.indexOf(name);
+    const iDate = col('date'), iMeal = col('meal'), iFood = col('food'), iServ = col('servings'), iCal = col('calories');
+    if ([iDate, iMeal, iFood, iServ, iCal].some(i => i < 0)) return { ok: false, message: 'That CSV doesn’t look like a Plate export.' };
+    const iBrand = col('brand'), iSize = col('serving size'), iPro = col('protein (g)'), iCarb = col('carbs (g)'),
+      iFat = col('fat (g)'), iPer = col('calories per serving'), iCode = col('barcode');
+    const mealId = (lab) => { const m = MEALS.find(x => x.label.toLowerCase() === String(lab).trim().toLowerCase() || x.id === String(lab).trim().toLowerCase()); return m ? m.id : 'snacks'; };
+    const log = {}; let skipped = 0;
+    rows.slice(1).forEach((r, i) => {
+      const day = String(r[iDate] || '').trim();
+      const sv = num(r[iServ]);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !sv || sv <= 0) { skipped++; return; }
+      const per = (idx) => idx < 0 ? 0 : (num(r[idx]) || 0) / sv; // CSV holds totals; entries hold one serving
+      const calPer = iPer >= 0 && num(r[iPer]) !== null ? num(r[iPer]) : per(iCal);
+      const e = cleanEntry({ meal: mealId(r[iMeal]), name: unquote(r[iFood]), brand: unquote(iBrand >= 0 ? r[iBrand] : ''),
+        servingLabel: unquote(iSize >= 0 ? r[iSize] : ''), barcode: unquote(iCode >= 0 ? r[iCode] : ''), servings: sv,
+        calories: calPer, protein: per(iPro), carbs: per(iCarb), fat: per(iFat), createdAt: +parseKey(day) + i }, day);
+      if (!e) { skipped++; return; }
+      (log[day] = log[day] || []).push(e);
+    });
+    return { ok: true, kind: 'csv', skipped, data: { log, favorites: [], recents: [] } };
+  }
+  function countLog(log) {
+    const days = Object.keys(log || {}).filter(d => (log[d] || []).length);
+    return { days: days.length, foods: days.reduce((a, d) => a + log[d].length, 0), first: days.sort()[0] || '', last: days.sort().slice(-1)[0] || '' };
+  }
+  const entrySig = (day, e) => [day, e.meal, foodKey(e), round(e.servings, 2)].join('#');
+  // mode 'replace': backup becomes the data (goals too, if the file has them). mode 'merge': adds what isn't already there.
+  function applyRestore(state, data, mode, makeId) {
+    const id = makeId || (() => Math.random().toString(36).slice(2, 10));
+    const withIds = (list) => list.map(e => ({ ...e, id: e.id || id() }));
+    if (mode === 'replace') {
+      const log = {}; Object.keys(data.log).forEach(d => { log[d] = withIds(data.log[d]); });
+      return { added: countLog(log).foods, state: { ...state, version: 1, goals: { ...state.goals, ...(data.goals || {}) }, log,
+        favorites: data.favorites.map(f => ({ ...f, id: id() })), recents: data.recents.slice(0, 30) } };
+    }
+    const log = {}; Object.keys(state.log).forEach(d => { log[d] = state.log[d].slice(); });
+    let added = 0;
+    Object.keys(data.log).forEach(d => {
+      const have = new Set((log[d] || []).map(e => e.id).filter(Boolean));
+      const sigs = new Set((log[d] || []).map(e => entrySig(d, e)));
+      data.log[d].forEach(e => {
+        if ((e.id && have.has(e.id)) || sigs.has(entrySig(d, e))) return;
+        (log[d] = log[d] || []).push({ ...e, id: e.id || id() }); sigs.add(entrySig(d, e)); added++;
+      });
+    });
+    const favKeys = new Set(state.favorites.map(foodKey));
+    const favorites = state.favorites.concat(data.favorites.filter(f => !favKeys.has(foodKey(f))).map(f => ({ ...f, id: id() })));
+    const seen = new Set(); const recents = state.recents.concat(data.recents)
+      .filter(r => { const k = foodKey(r); if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, 30);
+    return { added, state: { ...state, log, favorites, recents } };
+  }
+
   /* ---------- Open Food Facts ---------- */
   function cleanBarcode(s) { return String(s || '').replace(/\D/g, ''); }
   function validBarcode(s) { return /^\d{6,14}$/.test(s); }
@@ -205,6 +324,6 @@
   return {
     MEALS, DEFAULT_GOALS, num, round, dateKey, parseKey, addDays, dayLabel, defaultMeal,
     entryTotals, sumTotals, remaining, macroCalories, macroSplit, scaleMacros, foodKey, toTemplate, pushRecent,
-    csvCell, toCSV, cleanBarcode, validBarcode, offUrl, parseOFF
+    csvCell, toCSV, parseCSV, makeBackup, parseRestore, applyRestore, countLog, cleanBarcode, validBarcode, offUrl, parseOFF
   };
 });

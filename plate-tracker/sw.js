@@ -1,5 +1,5 @@
 /* Plate service worker: keeps the app usable offline. Bump VERSION when you change any file. */
-const VERSION = 'plate-v2';
+const VERSION = 'plate-v3';
 const SHELL = ['./', 'index.html', 'styles.css', 'core.js', 'app.js', 'vendor/html5-qrcode.min.js', 'manifest.webmanifest',
   'icons/apple-touch-icon.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 

@@ -120,7 +120,18 @@
         <div id="weekChart" class="mt-4 grid grid-cols-7 gap-2 items-end h-[160px]"></div>
       </div>
       <div class="rounded-[22px] bg-card p-5">
-        <h2 class="text-[20px] font-semibold">Export</h2>
+        <h2 class="text-[20px] font-semibold">Backup</h2>
+        <p class="text-[15px] text-muted mt-1">A backup file holds your whole log, favorites, recent foods and targets. Keep it in Files or iCloud Drive, then restore it here on any device.</p>
+        <div class="mt-4 flex flex-wrap gap-2">
+          <button id="backupBtn" class="bg-accent text-white font-semibold rounded-xl px-5 min-h-[44px]">Save backup</button>
+          <label for="restoreFile" class="bg-fill font-semibold rounded-xl px-5 min-h-[44px] inline-flex items-center cursor-pointer focus-within:outline focus-within:outline-2 focus-within:outline-[var(--accent)]">Restore from file
+            <input id="restoreFile" type="file" accept=".json,.csv,application/json,text/csv,text/plain" class="sr-only"></label>
+        </div>
+        <p id="backupMsg" class="text-[14px] text-muted mt-3" aria-live="polite"></p>
+        <p class="text-[13px] text-muted mt-1">Restore also reads a CSV exported from Plate, which brings back the log but not favorites or targets.</p>
+      </div>
+      <div class="rounded-[22px] bg-card p-5">
+        <h2 class="text-[20px] font-semibold">Export for spreadsheets</h2>
         <p class="text-[15px] text-muted mt-1">Every logged food, one row each, with date, meal, servings, calories and macros.</p>
         <div class="mt-4 flex flex-wrap gap-2">
           <button id="exportCsv" class="bg-accent text-white font-semibold rounded-xl px-5 min-h-[44px]">Download CSV</button>
@@ -166,7 +177,7 @@
           <div class="row px-4 py-3 text-[15px]"><span id="dataStats" class="text-muted"></span></div>
           <button id="wipeBtn" class="row w-full text-left px-4 min-h-[52px] text-bad">Erase all data…</button>
         </div>
-        <p id="storageNote" class="text-[13px] text-muted px-4 mt-2">Everything stays in this browser on this device. Nothing is sent anywhere except barcode lookups to Open Food Facts.</p>
+        <p id="storageNote" class="text-[13px] text-muted px-4 mt-2">Everything stays in this browser on this device. Nothing is sent anywhere except barcode lookups to Open Food Facts. Save a backup in History now and then.</p>
       </div>
       <div>
         <h2 class="text-[13px] text-muted uppercase px-4 mb-2">Add to Home Screen</h2>
@@ -220,6 +231,18 @@
         <button id="confirmNo" class="min-h-[48px] text-accent">Cancel</button>
         <button id="confirmYes" class="min-h-[48px] text-bad font-semibold border-l border-sep"></button>
       </div>
+    </div>
+  </div>
+
+  <!-- RESTORE -->
+  <div id="restoreWrap" class="fixed inset-0 z-50 hidden backdrop" role="alertdialog" aria-modal="true" aria-labelledby="restoreTitle">
+    <div class="absolute inset-x-0 bottom-0 mx-auto max-w-md p-3 pb-[max(12px,env(safe-area-inset-bottom))] space-y-2">
+      <div class="rounded-2xl bg-card overflow-hidden text-center">
+        <div class="p-4"><h3 id="restoreTitle" class="font-semibold">Restore this file?</h3><p id="restoreText" class="text-[14px] text-muted mt-1"></p></div>
+        <button id="restoreMerge" class="w-full min-h-[54px] border-t border-sep text-accent text-[18px]">Add to my log</button>
+        <button id="restoreReplace" class="w-full min-h-[54px] border-t border-sep text-bad text-[18px]">Replace everything</button>
+      </div>
+      <button id="restoreCancel" class="w-full min-h-[54px] rounded-2xl bg-card text-accent text-[18px] font-semibold">Cancel</button>
     </div>
   </div>
 

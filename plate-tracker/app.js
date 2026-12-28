@@ -85,7 +85,7 @@
     });
     $('fab').classList.toggle('hidden', tab !== 'today');
     if (tab === 'today') renderToday();
-    if (tab === 'history') renderHistory();
+    if (tab === 'history') { renderHistory(); renderBackupNote(); }
     if (tab === 'settings') renderSettings();
     window.scrollTo(0, 0);
   }
@@ -603,31 +603,90 @@
       </button>`;
     }).join('') : '<p class="p-5 text-center text-muted text-[15px]">Nothing logged yet.</p>';
   }
-  async function exportCsv() {
-    const msg = $('exportMsg');
-    const count = Object.values(S.log).reduce((a, l) => a + l.length, 0);
-    if (!count) { msg.textContent = 'Nothing to export yet.'; return; }
-    const csv = C.toCSV(S.log);
-    const filename = `plate-food-log-${todayKey()}.csv`;
+  // Hands a text file to the viewer: Claude's downloads in the preview, the share sheet on iPhone, a download elsewhere.
+  async function saveFile(filename, text, mime) {
     if (inClaude()) {
       let dl = null;
       try { dl = await window.claude.use('downloads'); } catch (e) { dl = null; }
-      if (!dl) { msg.textContent = 'Downloads aren’t available in this view. Use Copy CSV and paste it into a spreadsheet.'; return; }
-      try { await dl.save({ filename, data: csv }); msg.textContent = `Saved ${count} rows as ${filename}.`; }
-      catch (e) {
-        const code = e && e.code;
-        msg.textContent = code === 'declined' ? 'Download cancelled.'
-          : code === 'rate_limited' ? 'A download prompt is already open.'
-            : 'This view can’t save files. Use Copy CSV instead.';
-      }
-      return;
+      if (!dl) return { ok: false, why: 'unavailable' };
+      try { await dl.save({ filename, data: text }); return { ok: true }; }
+      catch (e) { return { ok: false, why: e && e.code === 'declined' ? 'cancelled' : e && e.code === 'rate_limited' ? 'busy' : 'unavailable' }; }
     }
-    const blob = new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' });
+    const blob = new Blob([mime.startsWith('text/csv') ? '\ufeff' + text : text], { type: mime });
+    const touch = window.matchMedia && matchMedia('(pointer: coarse)').matches;
+    if (touch && typeof File === 'function' && navigator.canShare) {
+      const file = new File([blob], filename, { type: mime });
+      if (navigator.canShare({ files: [file] })) {
+        try { await navigator.share({ files: [file], title: filename }); return { ok: true, shared: true }; }
+        catch (e) { if (e && e.name === 'AbortError') return { ok: false, why: 'cancelled' }; }
+      }
+    }
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a'); a.href = url; a.download = filename;
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 4000);
-    msg.textContent = `Exported ${count} rows as ${filename}.`;
+    return { ok: true };
+  }
+  const saveFail = (why, alt) => why === 'cancelled' ? 'Cancelled.' : why === 'busy' ? 'A save prompt is already open.' : 'This view can’t save files.' + (alt ? ' ' + alt : '');
+  async function exportCsv() {
+    const msg = $('exportMsg');
+    const count = Object.values(S.log).reduce((a, l) => a + l.length, 0);
+    if (!count) { msg.textContent = 'Nothing to export yet.'; return; }
+    const filename = `plate-food-log-${todayKey()}.csv`;
+    const r = await saveFile(filename, C.toCSV(S.log), 'text/csv;charset=utf-8');
+    msg.textContent = r.ok ? `${r.shared ? 'Shared' : 'Exported'} ${count} rows as ${filename}.` : saveFail(r.why, 'Use Copy CSV instead.');
+  }
+  async function saveBackup() {
+    const msg = $('backupMsg');
+    const filename = `plate-backup-${todayKey()}.json`;
+    const r = await saveFile(filename, C.makeBackup(S), 'application/json');
+    if (r.ok) { S.meta = { ...(S.meta || {}), lastBackup: Date.now() }; save(); }
+    msg.textContent = r.ok ? `${r.shared ? 'Backup ready to save. Pick Save to Files to keep it.' : 'Saved ' + filename + '.'}` : saveFail(r.why);
+    if (r.ok && !r.shared) setTimeout(renderBackupNote, 2500);
+  }
+  function renderBackupNote() {
+    const t = S.meta && S.meta.lastBackup;
+    $('backupMsg').textContent = t ? `Last backup: ${new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}.` : 'No backup saved from this device yet.';
+  }
+  let pendingRestore = null;
+  async function onRestoreFile(e) {
+    const file = e.target.files && e.target.files[0]; e.target.value = '';
+    if (!file) return;
+    const msg = $('backupMsg');
+    if (file.size > 20 * 1024 * 1024) { msg.textContent = 'That file is too big to be a Plate backup.'; return; }
+    let text = '';
+    try {
+      text = typeof file.text === 'function' ? await file.text() : await new Promise((res, rej) => {
+        const fr = new FileReader(); fr.onload = () => res(String(fr.result || '')); fr.onerror = () => rej(fr.error); fr.readAsText(file);
+      });
+    } catch (er) { msg.textContent = 'That file couldn’t be read.'; return; }
+    const r = C.parseRestore(text);
+    if (!r.ok) { msg.textContent = r.message; return; }
+    const n = C.countLog(r.data.log);
+    if (!n.foods && !r.data.favorites.length) { msg.textContent = 'That file has no foods in it.'; return; }
+    pendingRestore = r;
+    const d = (k) => C.parseKey(k).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+    const range = n.days ? (n.first === n.last ? ` on ${d(n.first)}` : ` from ${d(n.first)} to ${d(n.last)}`) : '';
+    const what = `${n.foods} ${n.foods === 1 ? 'food' : 'foods'} across ${n.days} ${n.days === 1 ? 'day' : 'days'}${range}`;
+    const when = r.savedAt && !isNaN(Date.parse(r.savedAt)) ? ` saved ${new Date(r.savedAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}` : '';
+    $('restoreText').textContent = r.kind === 'backup'
+      ? `This backup${when} has ${what}, ${r.data.favorites.length} favorites and your targets. “Add” keeps your current data and adds anything missing. “Replace” swaps everything for the backup.`
+      : `This CSV has ${what}${r.skipped ? ` (${r.skipped} rows couldn’t be read)` : ''}. It doesn’t include favorites or targets. “Add” keeps your current log and adds anything missing. “Replace” swaps your log for this one.`;
+    $('restoreWrap').classList.remove('hidden');
+    $('restoreMerge').focus();
+  }
+  function doRestore(mode) {
+    $('restoreWrap').classList.add('hidden');
+    const r = pendingRestore; pendingRestore = null; if (!r) return;
+    const before = JSON.parse(JSON.stringify(S));
+    writeLS(KEY + '.before-restore', JSON.stringify(before));
+    const data = r.kind === 'csv' && mode === 'replace' ? { ...r.data, favorites: S.favorites, recents: S.recents } : r.data;
+    const out = C.applyRestore(S, data, mode, uid);
+    S = out.state; S.meta = before.meta; save();
+    ui.day = todayKey(); renderHistory(); renderBackupNote();
+    toast(mode === 'replace' ? `Restored ${out.added} foods` : out.added ? `Added ${out.added} foods` : 'Nothing new to add', () => {
+      S = before; save(); renderHistory(); renderBackupNote();
+    });
   }
   async function copyCsv() {
     const msg = $('exportMsg');
@@ -724,7 +783,8 @@
   $('sheetWrap').addEventListener('submit', (e) => { e.preventDefault(); submitForm(); });
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
-    if (!$('confirmWrap').classList.contains('hidden')) $('confirmWrap').classList.add('hidden');
+    if (!$('restoreWrap').classList.contains('hidden')) { pendingRestore = null; $('restoreWrap').classList.add('hidden'); }
+    else if (!$('confirmWrap').classList.contains('hidden')) $('confirmWrap').classList.add('hidden');
     else if (ui.sheet) closeSheet();
   });
 
@@ -755,6 +815,11 @@
     ui.day = b.dataset.jump; go('today');
   }));
   $('exportCsv').onclick = exportCsv;
+  $('backupBtn').onclick = saveBackup;
+  $('restoreFile').addEventListener('change', onRestoreFile);
+  $('restoreMerge').onclick = () => doRestore('merge');
+  $('restoreReplace').onclick = () => doRestore('replace');
+  $('restoreCancel').onclick = () => { pendingRestore = null; $('restoreWrap').classList.add('hidden'); };
   $('copyCsv').onclick = copyCsv;
 
   // settings
@@ -780,7 +845,7 @@
     S.goals.calories = C.round(C.macroCalories(S.goals.protein, S.goals.carbs, S.goals.fat));
     save(); renderSettings();
   };
-  $('wipeBtn').onclick = () => confirmBox('Erase all data?', 'This deletes every logged food, your favorites and your targets from this device. Export a CSV first if you want a copy.', 'Erase', () => {
+  $('wipeBtn').onclick = () => confirmBox('Erase all data?', 'This deletes every logged food, your favorites and your targets from this device. Save a backup in History first if you want a copy.', 'Erase', () => {
     S = freshState(false); save(); writeLS(CACHE_KEY, '{}'); ui.day = todayKey(); renderSettings(); toast('All data erased');
   });
 
