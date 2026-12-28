@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Plate calorie tracker</title>
+<meta name="claude:search" content="A free, ad-free calorie and macro tracker styled like an iPhone app. Log foods into breakfast, lunch, dinner and snacks, watch a ring of calories left for the day and bars for protein, carbs and fat, scan barcodes to look foods up, and export the log as CSV. Similar to food diary apps such as calorie counters and macro trackers.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="Free, ad-free calorie and macro tracker. Works offline, keeps data on your device.">
+<meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+<meta name="color-scheme" content="light dark">
+<!-- iOS home screen -->
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Plate">
+<meta name="format-detection" content="telephone=no">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div id="app" class="min-h-full">
+  <!-- TODAY -->
+  <main id="tab-today" class="pb-nav" data-tab>
+    <header class="safe-top gutter">
+      <div class="flex items-end justify-between gap-3 pt-2">
+        <h1 class="text-[34px] font-bold leading-tight tracking-tight">Today</h1>
+        <claude-share></claude-share>
+      </div>
+      <div class="mt-3 flex items-center gap-2">
+        <button id="dayPrev" class="w-11 h-11 shrink-0 grid place-items-center rounded-full text-accent" aria-label="Previous day">
+          <svg width="12" height="20" viewBox="0 0 12 20" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2 2 10l8 8"/></svg>
+        </button>
+        <div id="daySeg" class="seg flex-1" role="group" aria-label="Choose day"></div>
+        <button id="dayNext" class="w-11 h-11 shrink-0 grid place-items-center rounded-full text-accent" aria-label="Next day">
+          <svg width="12" height="20" viewBox="0 0 12 20" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m2 2 8 8-8 8"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <section class="gutter mt-4 max-w-3xl mx-auto">
+      <div id="sampleNote" class="hidden mb-3 rounded-2xl bg-card px-4 py-3 text-[15px] flex items-center justify-between gap-3">
+        <span class="text-muted">Sample entries are showing so you can try things out.</span>
+        <button id="clearSamples" class="text-accent font-semibold shrink-0 min-h-[44px]">Remove samples</button>
+      </div>
+      <div class="rounded-[22px] bg-card p-5">
+        <div class="flex items-center gap-5 flex-wrap">
+          <div class="relative w-[168px] h-[168px] shrink-0 mx-auto sm:mx-0">
+            <svg viewBox="0 0 120 120" class="w-full h-full -rotate-90" aria-hidden="true">
+              <circle cx="60" cy="60" r="52" fill="none" stroke-width="11" class="ring-track"/>
+              <circle id="ringVal" cx="60" cy="60" r="52" fill="none" stroke-width="11" stroke-linecap="round" class="ring-val" stroke="var(--good)" stroke-dasharray="326.73" stroke-dashoffset="326.73"/>
+            </svg>
+            <div class="absolute inset-0 grid place-items-center text-center">
+              <div>
+                <div id="remainNum" class="text-[38px] font-bold leading-none tabular">0</div>
+                <div id="remainLbl" class="text-[13px] text-muted mt-1">Remaining</div>
+              </div>
+            </div>
+          </div>
+          <div class="flex-1 min-w-[200px]">
+            <div class="grid grid-cols-[1fr_auto_1fr_auto_1fr] items-end text-center gap-1">
+              <div><div id="eqBudget" class="text-[20px] font-semibold tabular">0</div><div class="text-[12px] text-muted">Budget</div></div>
+              <div class="text-muted pb-4">−</div>
+              <div><div id="eqFood" class="text-[20px] font-semibold tabular">0</div><div class="text-[12px] text-muted">Food</div></div>
+              <div class="text-muted pb-4">=</div>
+              <div><div id="eqLeft" class="text-[20px] font-semibold tabular">0</div><div class="text-[12px] text-muted">Remaining</div></div>
+            </div>
+            <div id="macroBars" class="mt-5 space-y-3"></div>
+          </div>
+        </div>
+      </div>
+
+      <div id="meals" class="mt-5 space-y-5"></div>
+    </section>
+  </main>
+
+  <!-- SCAN -->
+  <main id="tab-scan" class="pb-nav hidden" data-tab>
+    <header class="safe-top gutter pt-2"><h1 class="text-[34px] font-bold leading-tight tracking-tight pt-2">Scan</h1></header>
+    <section class="gutter mt-3 max-w-3xl mx-auto space-y-4">
+      <div class="rounded-[22px] bg-card overflow-hidden">
+        <div class="relative bg-black aspect-[4/3] max-h-[52vh] w-full">
+          <video id="camVideo" class="absolute inset-0 w-full h-full object-cover hidden" playsinline muted></video>
+          <div id="reader" class="absolute inset-0 hidden"></div>
+          <div id="camIdle" class="absolute inset-0 grid place-items-center text-center p-6">
+            <div>
+              <svg class="mx-auto mb-3" width="64" height="44" viewBox="0 0 64 44" fill="none" aria-hidden="true">
+                <path d="M2 12V4a2 2 0 0 1 2-2h8M52 2h8a2 2 0 0 1 2 2v8M62 32v8a2 2 0 0 1-2 2h-8M12 42H4a2 2 0 0 1-2-2v-8" stroke="#fff" stroke-width="3" stroke-linecap="round"/>
+                <path d="M14 12v20M20 12v20M24 12v20M30 12v20M36 12v20M40 12v20M46 12v20M50 12v20" stroke="#fff" stroke-opacity=".75" stroke-width="2.4"/>
+              </svg>
+              <p id="camMsg" class="text-white/80 text-[15px] max-w-xs mx-auto">Point your camera at a barcode on the package.</p>
+              <button id="camStart" class="mt-4 bg-accent text-white font-semibold rounded-full px-6 min-h-[44px]">Start camera</button>
+            </div>
+          </div>
+          <div id="camAim" class="pointer-events-none absolute inset-x-[12%] top-1/2 -translate-y-1/2 h-[36%] border-2 border-white/80 rounded-2xl hidden"></div>
+          <button id="camStop" class="hidden absolute top-3 right-3 bg-black/55 text-white rounded-full px-4 min-h-[36px] text-[15px] font-medium">Stop</button>
+        </div>
+        <form id="manualForm" class="p-4 flex gap-2" autocomplete="off">
+          <label for="manualCode" class="sr-only">Barcode number</label>
+          <input id="manualCode" class="field tabular flex-1" inputmode="numeric" pattern="[0-9 ]*" placeholder="Or type the barcode number" enterkeyhint="search">
+          <button class="bg-accent text-white font-semibold rounded-xl px-5 min-h-[44px] shrink-0">Look up</button>
+        </form>
+      </div>
+      <div id="scanResult"></div>
+      <p class="text-[13px] text-muted px-1">Product data comes from <a class="text-accent" href="https://world.openfoodfacts.org" target="_blank" rel="noopener">Open Food Facts</a>, a free database anyone can add to. Check the numbers against the label.</p>
+    </section>
+  </main>
+
+  <!-- HISTORY -->
+  <main id="tab-history" class="pb-nav hidden" data-tab>
+    <header class="safe-top gutter pt-2"><h1 class="text-[34px] font-bold leading-tight tracking-tight pt-2">History</h1></header>
+    <section class="gutter mt-3 max-w-3xl mx-auto space-y-5">
+      <div class="rounded-[22px] bg-card p-5">
+        <div class="flex items-baseline justify-between gap-3">
+          <h2 class="text-[20px] font-semibold">Last 7 days</h2>
+          <span id="weekAvg" class="text-[15px] text-muted tabular"></span>
+        </div>
+        <div id="weekChart" class="mt-4 grid grid-cols-7 gap-2 items-end h-[160px]"></div>
+      </div>
+      <div class="rounded-[22px] bg-card p-5">
+        <h2 class="text-[20px] font-semibold">Export</h2>
+        <p class="text-[15px] text-muted mt-1">Every logged food, one row each, with date, meal, servings, calories and macros.</p>
+        <div class="mt-4 flex flex-wrap gap-2">
+          <button id="exportCsv" class="bg-accent text-white font-semibold rounded-xl px-5 min-h-[44px]">Download CSV</button>
+          <button id="copyCsv" class="bg-fill font-semibold rounded-xl px-5 min-h-[44px]">Copy CSV</button>
+        </div>
+        <p id="exportMsg" class="text-[14px] text-muted mt-3" aria-live="polite"></p>
+      </div>
+      <div>
+        <h2 class="text-[13px] text-muted uppercase px-4 mb-2">Logged days</h2>
+        <div id="dayList" class="rounded-[22px] bg-card overflow-hidden"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- SETTINGS -->
+  <main id="tab-settings" class="pb-nav hidden" data-tab>
+    <header class="safe-top gutter pt-2"><h1 class="text-[34px] font-bold leading-tight tracking-tight pt-2">Settings</h1></header>
+    <section class="gutter mt-3 max-w-3xl mx-auto space-y-5">
+      <div>
+        <h2 class="text-[13px] text-muted uppercase px-4 mb-2">Daily targets</h2>
+        <form id="goalForm" class="rounded-[22px] bg-card overflow-hidden" autocomplete="off">
+          <label class="row flex items-center gap-3 px-4 min-h-[52px]"><span class="flex-1">Calorie budget</span><input id="gCal" class="w-28 bg-transparent text-right tabular text-accent" inputmode="numeric" type="number" min="0" step="10"><span class="text-muted w-9">cal</span></label>
+          <label class="row flex items-center gap-3 px-4 min-h-[52px]"><i class="w-3 h-3 rounded-full bg-pro"></i><span class="flex-1">Protein</span><input id="gPro" class="w-28 bg-transparent text-right tabular text-accent" inputmode="decimal" type="number" min="0" step="1"><span class="text-muted w-9">g</span></label>
+          <label class="row flex items-center gap-3 px-4 min-h-[52px]"><i class="w-3 h-3 rounded-full bg-carb"></i><span class="flex-1">Carbs</span><input id="gCarb" class="w-28 bg-transparent text-right tabular text-accent" inputmode="decimal" type="number" min="0" step="1"><span class="text-muted w-9">g</span></label>
+          <label class="row flex items-center gap-3 px-4 min-h-[52px]"><i class="w-3 h-3 rounded-full bg-fat"></i><span class="flex-1">Fat</span><input id="gFat" class="w-28 bg-transparent text-right tabular text-accent" inputmode="decimal" type="number" min="0" step="1"><span class="text-muted w-9">g</span></label>
+          <label class="row flex items-center gap-3 px-4 min-h-[52px]"><span class="flex-1">Adjust macros with calories</span><input id="gLink" type="checkbox" class="w-6 h-6 accent-[var(--good)]"></label>
+        </form>
+        <div class="mt-3 rounded-[22px] bg-card p-4">
+          <div class="flex items-center justify-between gap-3">
+            <span class="text-[15px]">Calories from macros</span>
+            <span id="macroCheckNum" class="text-[17px] font-semibold tabular"></span>
+          </div>
+          <div class="mt-3 flex h-3 rounded-full overflow-hidden bg-fill" id="macroSplit" aria-hidden="true"></div>
+          <div id="macroSplitLegend" class="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[13px] text-muted tabular"></div>
+          <p id="macroCheckMsg" class="mt-3 text-[15px]"></p>
+          <button id="matchBudget" class="hidden mt-2 text-accent font-semibold min-h-[44px]">Set budget to match macros</button>
+        </div>
+        <p class="text-[13px] text-muted px-4 mt-2">Protein and carbs count 4 calories per gram, fat counts 9. With “Adjust macros with calories” on, changing the calorie budget rescales protein, carbs and fat to keep the same split. You can still edit any of them by hand. Changes save as you type.</p>
+      </div>
+      <div>
+        <h2 class="text-[13px] text-muted uppercase px-4 mb-2">Your data</h2>
+        <div class="rounded-[22px] bg-card overflow-hidden">
+          <div class="row px-4 py-3 text-[15px]"><span id="dataStats" class="text-muted"></span></div>
+          <button id="wipeBtn" class="row w-full text-left px-4 min-h-[52px] text-bad">Erase all data…</button>
+        </div>
+        <p id="storageNote" class="text-[13px] text-muted px-4 mt-2">Everything stays in this browser on this device. Nothing is sent anywhere except barcode lookups to Open Food Facts.</p>
+      </div>
+      <div>
+        <h2 class="text-[13px] text-muted uppercase px-4 mb-2">Add to Home Screen</h2>
+        <div class="rounded-[22px] bg-card p-4 text-[15px] leading-relaxed">
+          In Safari, tap the Share button, then <b>Add to Home Screen</b>. Plate then opens full screen like an app.
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- BOTTOM NAV -->
+  <nav class="nav fixed bottom-0 inset-x-0 z-30 border-t border-sep">
+    <div class="grid grid-cols-4 max-w-xl mx-auto">
+      <button data-go="today" class="navbtn flex flex-col items-center gap-0.5 pt-2 pb-1 min-h-[50px] text-[10px] font-medium">
+        <svg width="26" height="26" viewBox="0 0 26 26" fill="none" stroke="currentColor" stroke-width="2"><circle cx="13" cy="13" r="10"/><path d="M13 3a10 10 0 0 1 10 10H13z" fill="currentColor" stroke="none"/></svg>Today</button>
+      <button data-go="scan" class="navbtn flex flex-col items-center gap-0.5 pt-2 pb-1 min-h-[50px] text-[10px] font-medium">
+        <svg width="26" height="26" viewBox="0 0 26 26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 8V4.5A1.5 1.5 0 0 1 4.5 3H8M18 3h3.5A1.5 1.5 0 0 1 23 4.5V8M23 18v3.5a1.5 1.5 0 0 1-1.5 1.5H18M8 23H4.5A1.5 1.5 0 0 1 3 21.5V18M8 9v8M11.5 9v8M15 9v8M18 9v8"/></svg>Scan</button>
+      <button data-go="history" class="navbtn flex flex-col items-center gap-0.5 pt-2 pb-1 min-h-[50px] text-[10px] font-medium">
+        <svg width="26" height="26" viewBox="0 0 26 26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 21V13M11 21V6M17 21v-9M23 21H3"/></svg>History</button>
+      <button data-go="settings" class="navbtn flex flex-col items-center gap-0.5 pt-2 pb-1 min-h-[50px] text-[10px] font-medium">
+        <svg width="26" height="26" viewBox="0 0 26 26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h11M19 7h3M4 13h3M11 13h11M4 19h9M17 19h5"/><circle cx="17" cy="7" r="2"/><circle cx="9" cy="13" r="2"/><circle cx="15" cy="19" r="2"/></svg>Settings</button>
+    </div>
+  </nav>
+
+  <!-- FAB on Today -->
+  <button id="fab" class="fixed z-20 right-[max(16px,env(safe-area-inset-right))] bottom-[calc(72px+env(safe-area-inset-bottom))] w-14 h-14 rounded-full bg-accent text-white shadow-lg grid place-items-center" aria-label="Add food">
+    <svg width="24" height="24" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 4v16M4 12h16"/></svg>
+  </button>
+
+  <!-- SHEET -->
+  <div id="sheetWrap" class="fixed inset-0 z-40 hidden" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
+    <div class="backdrop absolute inset-0" data-close></div>
+    <div class="sheet sheet-in absolute inset-x-0 bottom-0 mx-auto max-w-xl bg-bg rounded-t-[22px] overflow-y-auto">
+      <div class="sticky top-0 z-10 bg-bg gutter pt-2 pb-2">
+        <div class="mx-auto w-9 h-[5px] rounded-full bg-sep mb-2"></div>
+        <div class="flex items-center justify-between">
+          <button class="text-accent min-h-[44px] pr-3" data-close>Cancel</button>
+          <h2 id="sheetTitle" class="text-[17px] font-semibold">Add food</h2>
+          <button id="sheetSave" class="text-accent font-semibold min-h-[44px] pl-3" form="foodForm">Add</button>
+        </div>
+      </div>
+      <div class="gutter" id="sheetBody"></div>
+    </div>
+  </div>
+
+  <!-- CONFIRM -->
+  <div id="confirmWrap" class="fixed inset-0 z-50 hidden grid place-items-center p-8 backdrop" role="alertdialog" aria-modal="true" aria-labelledby="confirmTitle">
+    <div class="w-full max-w-[300px] rounded-2xl bg-card text-center overflow-hidden">
+      <div class="p-5"><h3 id="confirmTitle" class="font-semibold"></h3><p id="confirmText" class="text-[14px] text-muted mt-1"></p></div>
+      <div class="grid grid-cols-2 border-t border-sep">
+        <button id="confirmNo" class="min-h-[48px] text-accent">Cancel</button>
+        <button id="confirmYes" class="min-h-[48px] text-bad font-semibold border-l border-sep"></button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="fixed z-50 inset-x-0 bottom-[calc(84px+env(safe-area-inset-bottom))] flex justify-center px-4 pointer-events-none" aria-live="polite"></div>
+</div>
+
+<script src="core.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
